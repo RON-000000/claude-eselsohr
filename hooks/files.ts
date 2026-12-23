@@ -2,6 +2,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { Which } from '../types'
 import { byteLength } from './notes'
+import { isWorktree, projectRoot } from './project'
 
 const MAX_BYTES = 1_000_000
 /** What a folder of its own project usually holds. A CLAUDE.md in the root is no sign: a parent of many projects may have one too. */
@@ -64,12 +65,23 @@ async function projectOf($: EngineInterface, folders: string[], seen: Map<string
   return top
 }
 
+async function sessionRoot($: EngineInterface): Promise<string> {
+  return trimEnd((await $.session.root().catch(() => '')) || (await $.session.cwd()))
+}
+
+/** Whether the session runs in a worktree, a copy of the project that is thrown away one day. */
+export async function runsInWorktree($: EngineInterface): Promise<boolean> {
+  return isWorktree(await sessionRoot($))
+}
+
 /**
  * The folder "this project" means. The session's root where it is a project of its own; in a folder full of
- * projects the one Claude has worked in, if it was a single one; else the root again.
+ * projects the one Claude has worked in, if it was a single one; else the root again. A worktree stands for
+ * the project it was cut from.
  */
 async function projectFolder($: EngineInterface): Promise<string> {
-  const root = trimEnd((await $.session.root().catch(() => '')) || (await $.session.cwd()))
+  const root = await sessionRoot($)
+  if (isWorktree(root)) return trimEnd(projectRoot((await $.session.repo().catch(() => null))?.root ?? root))
   if (await hasOne($, root, ['.git', ...MARKS])) return root
   const rows = await $.session.messages({ last: 80 }).catch(() => [])
   const { wrote, read } = touched(('deny' in rows ? [] : rows).flatMap(row => row.toolUses as unknown as Use[]), root)
@@ -80,7 +92,7 @@ async function projectFolder($: EngineInterface): Promise<string> {
       const folders = foldersOf(root, path)
       if (!folders.length) continue
       const project = await projectOf($, folders, seen)
-      if (project) found.add(project)
+      if (project) found.add(projectRoot(project))
     }
     if (found.size === 1) return [...found][0] as string
     if (found.size > 1) return root

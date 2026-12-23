@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { foldersOf, touched } from '../hooks/files'
+import { LOUD } from '../hooks/order'
 import { isFaithful, ruleIn } from '../hooks/phrase'
 
 const HOME = '/home/ron'
@@ -10,14 +11,14 @@ const PROJECT = `${ROOT}/CLAUDE.md`
 const LOG = '/log.jsonl'
 const NOW = 1_000_000
 
-type Opts = { files?: Record<string, string>; links?: Record<string, string>; surfaces?: string[]; haiku?: string | null; uses?: object[]; onWrite?: (files: Map<string, string>, n: number) => void; hasNoVersion?: boolean; drops?: boolean }
+type Opts = { files?: Record<string, string>; links?: Record<string, string>; surfaces?: string[]; haiku?: string | null; uses?: object[]; onWrite?: (files: Map<string, string>, n: number) => void; hasNoVersion?: boolean; drops?: boolean; root?: string; repo?: string; other?: { isLoud: boolean } }
 
 // Stands in for the engine: files in memory with versions, one level of links, and a Haiku that says what it is told.
 function host(on: any, o: Opts = {}) {
   const files = new Map(Object.entries({ [`${ROOT}/.git`]: 'x', ...o.files }))
   const links = new Map(Object.entries(o.links ?? {}))
   const versions = new Map<string, number>()
-  const log = { toasts: [] as string[], writes: [] as string[], asked: [] as any[], entered: [] as string[], opened: 0 }
+  const log = { toasts: [] as string[], writes: [] as string[], asked: [] as any[], entered: [] as string[], opened: 0, rows: [] as { plugin: string; tree: object }[] }
   let count = 0
   const clock = mock.clock(on, { now: NOW })
   mock.env(on, { HOME })
@@ -54,7 +55,8 @@ function host(on: any, o: Opts = {}) {
   })
   on('fs.remove', (_: any, e: any) => { files.delete(e.path); return { value: { isDeleted: true, version: 0 } } })
   on('session.surfaces', () => ({ value: o.surfaces ?? ['desktop'] }))
-  on('session.root', () => ({ value: ROOT }))
+  on('session.root', () => ({ value: o.root ?? ROOT }))
+  on('session.repo', () => ({ value: o.repo ? { root: o.repo, remote: null, internal: false, name: null } : null }))
   on('session.cwd', () => ({ value: ROOT }))
   on('session.info', () => ({ value: { transcriptPath: LOG } }))
   on('session.redact', (_: any, e: any) => ({ value: String(e.text ?? e).replace(/geheimwort\S*/g, '[REDACTED]') }))
@@ -69,7 +71,17 @@ function host(on: any, o: Opts = {}) {
   on('ui.toast', (_: any, e: any) => { log.toasts.push(String(e.text)); return { value: undefined } })
   on('ui.open', () => { log.opened += 1; return { value: { isPlaced: true } } })
   on('prompt.submit', (_: any, e: any) => { log.entered.push(e.text); return o.drops ? { drop: 'nein' } : { text: e.text } })
-  on('ui.render', ($: any, e: any) => { const { Text } = $.ui.resolve(e); return <Text>engine</Text> })
+  on('ui.render', ($: any, e: any) => {
+    const { Box, Text } = $.ui.resolve(e)
+    // Stands in for the row of another mod, once quiet and once loud.
+    if (o.other) return <Box {...(o.other.isLoud ? { key: LOUD } : {})} flexDirection="row"><Text>Kasse</Text></Box>
+    return <Text>engine</Text>
+  })
+  on('ui.render', { component: 'AbovePromptList' }, ($: any, e: any) => {
+    const { Box } = $.ui.resolve(e)
+    log.rows = e.props.rows
+    return <Box>{e.props.rows.map((r: any) => r.tree)}</Box>
+  })
   return { files, links, log, clock }
 }
 const ROW = { plugin: 'eselsohr', component: 'AbovePrompt', props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 20, bodyColumns: 90 } }
@@ -338,7 +350,7 @@ test('folders between root and file', () => {
   expect(foldersOf('/w', '/w/a/../../x/c.ts')).toEqual([])
   expect(touched([{ tool: 'Bash', input: { command: 'cd /w/a && ls "/w/b/x"' } }, { tool: 'Edit', input: { file_path: '/w/a/x' } }], '/w')).toEqual({ wrote: ['/w/a/x'], read: ['/w/a/.', '/w/b/x/.'] })
 })
-const PARENT = { [`${ROOT}/a/.git`]: 'x', [`${ROOT}/a/pkg/package.json`]: '{}', [`${ROOT}/b/package.json`]: '{}', [`${ROOT}/b/src/x.ts`]: '' }
+const PARENT = { [`${ROOT}/a/.claude/worktrees/wild-crab/.git`]: 'x', [`${ROOT}/a/.git`]: 'x', [`${ROOT}/a/pkg/package.json`]: '{}', [`${ROOT}/b/package.json`]: '{}', [`${ROOT}/b/src/x.ts`]: '' }
 const parentCase = (name: string, uses: object[], want: string) => test(`in a folder of many projects: ${name}`, async ($, on) => {
   const h = host(on, { files: PARENT, uses })
   h.files.delete(`${ROOT}/.git`)
@@ -400,3 +412,100 @@ test('a plain answer without a word in common', () => {
   const heard = { sentence: 'hör bitte auf mit den Emojis', around: 'hör bitte auf mit den Emojis', how: 'maybe' as const }
   expect(isFaithful(ruleIn('{"rule":"Verwende keine Emojis."}') as string, heard)).toBe(true)
 })
+
+const WORKING = { ...ROW, props: { ...ROW.props, isWorking: true } }
+test('while Claude works the offer is one line with its buttons, without the picture', async ($, on) => {
+  const h = host(on, { files: { [PROJECT]: '## Gemerkt\n- Nimm immer npm\n' } })
+  await merken($, 'Nimm immer pnpm')
+  const ui = await open($, WORKING)
+  expect(await ui.find({ type: 'Svg' })).toBe(undefined)
+  const line = (await ui.findAll({ type: 'Text' })).map((x: any) => x.text).filter((t: string) => t !== 'engine')
+  // What a press replaces stays in sight.
+  expect(line).toEqual(['Das widerspricht einer gemerkten Regel. Ersetzen? Neu: Nimm immer pnpm · Bisher (Dieses Projekt): Nimm immer npm'])
+  expect((await ui.findAll({ type: 'Button' })).map((x: any) => x.key)).toEqual(['project', 'global', 'aendern', 'nicht'])
+  await ui.press({ key: 'project' })
+  await ui.unmount()
+  expect(h.files.get(PROJECT)).toContain('- Nimm immer pnpm')
+  const after = await open($, WORKING)
+  expect(await after.find({ type: 'Svg' })).toBe(undefined)
+  expect(await after.find({ key: 'rueckgaengig' }) !== undefined).toBe(true)
+  await after.unmount()
+})
+test('a rule being reworded keeps its field when Claude starts to work', async ($, on) => {
+  host(on)
+  await merken($, 'Nimm immer pnpm')
+  await press($, 'aendern')
+  const ui = await open($, WORKING)
+  expect(await ui.find({ type: 'Input' }) !== undefined).toBe(true)
+  await ui.unmount()
+})
+
+const LIST = (rows: object[]) => ({ plugin: 'eselsohr', component: 'AbovePromptList', props: { rows, hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 20, bodyColumns: 90, scroll: { offset: 0, bodyRows: 20 }, view: {} } })
+// Rows as the engine hands them on: settled trees, drawn by the hooks.
+const drawn = async ($: any, h: any, what: object = ROW) => {
+  const ui = await open($, what)
+  await ui.unmount()
+  return h.log.rows[0]
+}
+const quiet = (plugin: string) => ({ plugin, tree: { type: 'Text', children: [plugin] } })
+const stack = async ($: any, h: any, rows: object[]) => {
+  const ui = await open($, LIST(rows))
+  await ui.unmount()
+  return h.log.rows.map((r: any) => r.plugin)
+}
+test('one quiet row stands at a time, and the offer makes way for a louder one', async ($, on) => {
+  const other = { isLoud: false }
+  const h = host(on, { other })
+  const display = { ...(await drawn($, h)), plugin: 'krabbenkasse' }
+  other.isLoud = true
+  const question = { ...(await drawn($, h)), plugin: 'krabbenkasse' }
+  expect([display, question].map(r => JSON.stringify(r.tree).includes('Kasse'))).toEqual([true, true])
+  other.isLoud = false
+  await merken($, 'Nimm immer pnpm')
+  const own = await drawn($, h)
+  expect(own.plugin).toBe('eselsohr')
+  expect(await stack($, h, [quiet('logbuch'), own])).toEqual(['logbuch', 'eselsohr'])
+  expect(await stack($, h, [quiet('leuchtturm'), own])).toEqual(['leuchtturm'])
+  expect(await stack($, h, [own, display])).toEqual(['eselsohr', 'krabbenkasse'])
+  expect(await stack($, h, [own, question])).toEqual(['krabbenkasse'])
+  expect(await stack($, h, [own, quiet('fremd')])).toEqual(['eselsohr', 'fremd'])
+})
+test('an offer does not run out while it is hidden', async ($, on) => {
+  const h = host(on)
+  await merken($, 'Nimm immer pnpm')
+  const own = await drawn($, h)
+  await h.clock.advance(60_000)
+  await stack($, h, [quiet('leuchtturm'), own])
+  await h.clock.advance(30 * 60_000)
+  expect(await textOf($)).toContain('Nimm immer pnpm')
+  await stack($, h, [own])
+  await h.clock.advance(3 * 60_000)
+  expect(await textOf($)).toContain('Nimm immer pnpm')
+  await h.clock.advance(40 * 60_000)
+  expect(await textOf($)).toBe('engine')
+})
+
+const TREE = `${ROOT}/.claude/worktrees/wild-crab`
+test('in a worktree the rule goes to the project itself, and the row says so', async ($, on) => {
+  const h = host(on, { root: TREE, repo: ROOT, files: { [`${TREE}/.git`]: 'gitdir: x', [`${TREE}/CLAUDE.md`]: '# Shop\n', [PROJECT]: '# Shop\n' } })
+  await merken($, 'Nimm immer pnpm')
+  const shown = await textOf($)
+  expect(shown).toContain('Projekt: /work/CLAUDE.md')
+  expect(shown).toContain('Worktree')
+  await press($, 'project')
+  expect(h.log.writes).toEqual([PROJECT])
+  expect(h.files.get(`${TREE}/CLAUDE.md`)).toBe('# Shop\n')
+})
+test('where the repository is not known, the path of the worktree tells the project', async ($, on) => {
+  host(on, { root: TREE, files: { [`${TREE}/.git`]: 'gitdir: x' } })
+  await merken($, 'Nimm immer pnpm')
+  expect(await textOf($)).toContain('Projekt: /work/CLAUDE.md')
+})
+test('without a worktree the repository above changes nothing', async ($, on) => {
+  host(on, { repo: '/', files: { [`${ROOT}/package.json`]: '{}' } })
+  await merken($, 'Nimm immer pnpm')
+  const shown = await textOf($)
+  expect(shown).toContain('Projekt: /work/CLAUDE.md')
+  expect(shown).not.toContain('Worktree')
+})
+parentCase('a worktree of the one worked in counts as that project', [edit(`${ROOT}/a/.claude/worktrees/wild-crab/x.ts`), edit(`${ROOT}/a/y.ts`)], '/work/a/CLAUDE.md')

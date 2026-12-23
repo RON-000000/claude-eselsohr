@@ -13,11 +13,34 @@ const SECRETS = [
   /\b(?:passwor[td]|password|passphrase|token|api[-_]?key|secret|kennwort)\s*[=:]\s*["'«„`]?\S{6,}/i,
 ]
 
+// Passwords told in a sentence: «das Passwort für den Server ist …», «Kennwort vom Router: …», «Login mit admin / …».
+const KEY = '(?:passwor[td]|passphrase|kennwort|zugangscode|(?<![\\p{L}\\d])(?:pwd?|token(?!\\s+(?:limit|budget))|api[-_ ]?key|secret))(?![\\p{L}\\d])'
+/** Up to five words between the key word and its value, a host or an address among them; a full stop at a word's end ends the sentence. */
+const BETWEEN = '(?:[\\s,]+(?:https?://)?[^\\s:=,;!?]{0,60}[^\\s:=,;!?.]){0,5}?'
+/** The same without hosts and addresses, for talk about a login. */
+const PLAIN = '(?:[\\s,]+[\\p{L}\\d()/-]+){0,5}?'
+const FILL = '(?:jetzt|neu|nun|heute|ab|immer|noch|weiterhin|aktuell|momentan|derzeit|also|einfach|now)'
+const MARK = '["\'«„“»`*_]*'
+/** Four characters or more with a digit, or with a sign inside: a mark at the end of a sentence is none. */
+const VALUE = '(?!\\/\\/)(?=\\S*\\d|\\S*[!$%&#@+?][\\p{L}\\d])\\S{4,}'
+const told = (s: string) => new RegExp(s, 'iu')
+const TOLD = [
+  // The name of a variable, such as STRIPE_KEY_2, is no value.
+  told(`${KEY}${BETWEEN}[\\s,]*(?:(?<=\\s)(?:ist|is|heisst|heißt|lautet)(?:\\s+${FILL}){0,3}\\s*[:=]?|[:=])\\s*${MARK}(?![A-Z\\d]+(?:_[A-Z\\d]+)+(?![\\p{L}\\d]))${VALUE}`),
+  told(`${KEY}${BETWEEN}[\\s,]+lautet(?:\\s+${FILL}){0,3}\\s*[:=]?\\s*${MARK}(?!(?:${FILL}|anders|gleich|nicht|niemals|wie|folgendermassen)(?![\\p{L}\\d]))[^\\s:]{4,}`),
+  // «Nutze immer das Passwort Katze99!x»: nothing in between, so only what mixes letters, digits and signs.
+  told(`(?:passwor[td]|passphrase|kennwort|(?<![\\p{L}\\d])pwd?)(?:\\s*[→–]|\\s+-)?\\s+(?:${FILL}\\s+){0,3}${MARK}(?=\\S*\\p{L})(?=\\S*\\d)(?=\\S*[!$%&#@+?*])\\S{6,}`),
+  /(?<![\p{L}\d])(?:PIN|(?:[Dd]ie|[Mm]eine|[Dd]eine) Pin)(?:\s+[\p{L}\d-]+){0,5}?\s*(?:\s(?:ist|lautet|is)\s*:?|:)\s*\d{4,}/u,
+  // User and password with a slash between, only where the sentence speaks of a login.
+  told(`(?<![\\p{L}\\d])(?:login|log(?:ge?)?|einlogg\\p{L}*|anmeld\\p{L}*|melde|sign|zugang|zugangsdaten|credentials)(?![\\p{L}\\d])${PLAIN}(?:\\s*:)?\\s*[^\\s/]+\\s+/\\s+${MARK}${VALUE}`),
+  told(`(?<![\\p{L}\\d])(?:login|log(?:ge?)?|einlogg\\p{L}*|anmeld\\p{L}*|melde|sign|zugang|zugangsdaten|credentials)(?![\\p{L}\\d])(?:${PLAIN}\\s+(?:mit|with|als|as)|\\s*:)\\s*[^\\s/]+/(?=[^\\s/]+(?:\\s|$))${MARK}${VALUE}`),
+]
+
 /** Long runs of mixed letters and digits are keys far more often than words. */
 const isKeyLike = (word: string) => word.length >= 20 && /[a-z]/i.test(word) && (word.match(/\d/g)?.length ?? 0) >= 3 && !/[/.]/.test(word)
 
 export function hasSecret(text: string): boolean {
-  return SECRETS.some(re => re.test(text)) || (text.match(/[A-Za-z0-9_+=./-]{20,}/g) ?? []).some(isKeyLike)
+  return [...SECRETS, ...TOLD].some(re => re.test(text)) || (text.match(/[A-Za-z0-9_+=./-]{20,}/g) ?? []).some(isKeyLike)
 }
 
 const NOT = '(?:nie(?:mals)?|nicht|nichts|kein(?:e|en|em|er)?|never|not|don\'?t|no|stop|vermeide|verzichte)'

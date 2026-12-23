@@ -1,6 +1,6 @@
 {
   "name": "eselsohr",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Eine Krabbe mit Notizzettel merkt, wenn du Claude eine bleibende Regel sagst, und schreibt sie auf Knopfdruck in die CLAUDE.md, damit du sie nicht wiederholen musst",
   "author": { "name": "RON-000000" },
   "license": "MIT",

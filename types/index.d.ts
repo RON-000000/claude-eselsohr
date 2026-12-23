@@ -2,7 +2,7 @@ export type Which = 'project' | 'global'
 /** A rule in the way of the new one, and the file it stands in. */
 export type Clash = { which: Which; rule: string }
 /** A rule the crab proposes. The two paths are fixed as it is made, so a press writes what the row shows. */
-export type Offer = { id: number; rule: string; project: string; global: string; clashes: Clash[]; isEditing: boolean; note: string }
+export type Offer = { id: number; rule: string; project: string; global: string; clashes: Clash[]; isEditing: boolean; note: string; isFromWorktree?: boolean }
 /** One step to take back, in the order given. */
 export type Step =
   | { kind: 'added'; path: string; rule: string; inserted: string; madeSection: boolean; madeFile: boolean }

@@ -4,11 +4,12 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Clash, Desk, Done, Listed, Offer, Step, Which } from '../types'
 import { relate } from './alike'
 import { figure, shellOf } from './figure'
-import { change, dropEmpty, readText, targets } from './files'
+import { change, dropEmpty, readText, runsInWorktree, targets } from './files'
 import { hasSecret, isUnsafe, judge, WHY } from './guard'
 import { hear, isTypedBy, stampOf, tidy } from './hear'
 import { LABELS, SCRIBE, shortPath, WHERE } from './look'
 import { addRule, HEADING, otherRules, putBack, removeRule, replaceRule, rulesOf, undoAdd } from './notes'
+import { madeWay } from './order'
 import { phrase } from './phrase'
 import { favoriteOf, readFavorite } from './shared'
 
@@ -31,6 +32,8 @@ const WAITS = [0, 300, 1000, 3000, 10_000, 30_000, 60_000]
 
 let timer: { id: number; cancel: () => void } | undefined
 let isBusy = false
+/** How long the offer on show was out of sight since its timer started: made way for another row, or for a survey. */
+const away: { since: number | undefined; ms: number } = { since: undefined, ms: 0 }
 
 const wordsOf = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 160)
 
@@ -45,11 +48,35 @@ async function arm($: EngineInterface): Promise<void> {
   if (timer?.id === head?.id) return
   timer?.cancel()
   timer = undefined
-  if (head) timer = { id: head.id, cancel: $.clock.after(OFFER_MS, () => void expire($, head.id).catch(() => undefined)).cancel }
+  if (!head) return
+  away.ms = 0
+  if (away.since !== undefined) away.since = await $.clock.now()
+  start($, head.id, OFFER_MS)
+}
+
+function start($: EngineInterface, id: number, ms: number): void {
+  timer?.cancel()
+  timer = { id, cancel: $.clock.after(ms, () => void expire($, id).catch(() => undefined)).cancel }
+}
+
+/** Notes when the offer goes out of sight and comes back. Drawing may not write state, so the timer asks later. */
+function sight(isShown: boolean, now: number): void {
+  if (isShown && away.since !== undefined) {
+    away.ms += now - away.since
+    away.since = undefined
+  } else if (!isShown) away.since ??= now
 }
 
 async function expire($: EngineInterface, id: number): Promise<void> {
   timer = undefined
+  const now = await $.clock.now()
+  const missed = away.ms + (away.since === undefined ? 0 : now - away.since)
+  if (missed >= 1000 && (await read($, offers))[0]?.id === id) {
+    // It gets the time back in which nobody could see it.
+    away.ms = 0
+    if (away.since !== undefined) away.since = now
+    return start($, id, Math.max(missed, 10_000))
+  }
   // Nobody loses a rule while rewording it: that offer gets its time anew.
   if (!(await read($, offers)).some(o => o.id === id && o.isEditing)) await update($, offers, all => all.filter(o => o.id !== id))
   await arm($)
@@ -89,7 +116,7 @@ async function propose($: EngineInterface, rule: string): Promise<Proposed> {
   const waiting = await read($, offers)
   if (waiting.some(o => relate(o.rule, rule) === 'same' || o.rule === rule)) return { kind: 'waiting' }
   if (waiting.length >= MAX_WAITING) return { kind: 'full' }
-  const offer: Offer = { id: await newId($), rule, project: paths.project, global: paths.global, clashes, isEditing: false, note: '' }
+  const offer: Offer = { id: await newId($), rule, project: paths.project, global: paths.global, clashes, isEditing: false, note: '', isFromWorktree: await runsInWorktree($) }
   await update($, offers, all => [...all, offer])
   await arm($)
   return { kind: 'offered', offer }
@@ -377,6 +404,12 @@ export const register: Register = (on, options) => {
     return { text: 'Wähle über dem Eingabefeld, wo die Regel hinkommt. Vorher wird nichts geschrieben.' }
   })
 
+  on('ui.render', { component: 'AbovePromptList' }, async ($, e, next) => {
+    const rows = madeWay(e.props.rows, 'eselsohr')
+    if ((await read($, offers)).length) sight(rows.some(r => r.plugin === 'eselsohr'), await $.clock.now())
+    return next({ ...e, props: { ...e.props, rows } })
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
     const [waiting, last, code, home] = await Promise.all([read($, offers), read($, done), read($, shared), homeOf($)])
@@ -390,22 +423,40 @@ export const register: Register = (on, options) => {
     const crab = (width: number, alt: string) => (e.surface !== 'terminal' && 'Svg' in elements ? <elements.Svg source={figure('merken', outfit, moves)} alt={alt} width={width} height={width * 0.8} isInteractive /> : <Text color={shellOf(outfit.tone).base}>▟█▙</Text>)
     const hasBoth = o !== undefined && o.global !== '' && o.global !== o.project
     const clashOf = (which: Which) => o?.clashes.some(c => c.which === which) === true
+    // While Claude works the offer takes one line. A field somebody types in stays as it is.
+    const isSmall = e.props.isWorking && o?.isEditing === false
     const button = (which: Which, isMain: boolean) => o && <Button key={which} {...(isMain ? { variant: 'primary' as const } : {})} onPress={() => keep($, o.id, which)}>{clashOf(which) ? LABELS.replace[which] : LABELS[which]}</Button>
+    const question = o && `${o.clashes.length ? 'Das widerspricht einer gemerkten Regel. Ersetzen?' : 'Soll ich mir das merken?'}${waiting.length > 1 ? ` · 1 von ${waiting.length}` : ''}`
+    const buttons = o && (
+      <Box flexDirection="row" flexWrap="wrap" gap={1}>
+        {button('project', !clashOf('global') || clashOf('project'))}
+        {hasBoth && button('global', clashOf('global') && !clashOf('project'))}
+        <Button key="aendern" onPress={() => update($, offers, all => all.map(x => (x.id === o.id ? { ...x, isEditing: true, note: '' } : x)))}>{LABELS.edit}</Button>
+        <Button key="nicht" onPress={() => decline($, o)}>{LABELS.drop}</Button>
+      </Box>
+    )
     return (
       <Box flexDirection="column">
         {isBack && last && (
           <Box flexDirection="row" flexWrap="wrap" alignItems="center" gap={1}>
-            {!o && crab(45, 'Die Krabbe hat es notiert')}
+            {!o && !e.props.isWorking && crab(45, 'Die Krabbe hat es notiert')}
             <Box flexShrink={1}><Text dimColor>{last.text}</Text></Box>
             <Button key="rueckgaengig" onPress={async () => $.ui.toast(await takeBack($))}>{LABELS.undo}</Button>
           </Box>
         )}
-        {o && (
+        {o && isSmall && (
+          <Box flexDirection="row" flexWrap="wrap" alignItems="center" gap={1}>
+            <Box flexShrink={1}><Text>{[`${question} ${o.clashes.length ? 'Neu: ' : ''}${o.rule}`, ...o.clashes.map(c => `Bisher (${WHERE[c.which]}): ${c.rule}`)].join(' · ')}</Text></Box>
+            {o.note !== '' && <Text color="warning">{o.note}</Text>}
+            {buttons}
+          </Box>
+        )}
+        {o && !isSmall && (
           <Box flexDirection="row" alignItems="center" gap={1}>
             {crab(80, 'Eine Krabbe mit Notizzettel')}
             <Box flexDirection="column" gap={1} flexShrink={1}>
               <Box flexDirection="column">
-                <Text dimColor>{`${o.clashes.length ? 'Das widerspricht einer gemerkten Regel. Ersetzen?' : 'Soll ich mir das merken?'}${waiting.length > 1 ? ` · 1 von ${waiting.length}` : ''}`}</Text>
+                <Text dimColor>{question}</Text>
                 {o.isEditing ? (
                   <Input key={`regel:${o.id}`} label="Regel" value={o.rule} submitLabel="übernehmen" autoFocus onSubmit={v => void reword($, o.id, v).catch(() => undefined)} />
                 ) : (
@@ -418,18 +469,12 @@ export const register: Register = (on, options) => {
                 <Box flexDirection="column">
                   <Text dimColor wrap="truncate-start">{`Projekt: ${shortPath(o.project, home)}`}</Text>
                   {hasBoth && <Text dimColor wrap="truncate-start">{`Alle: ${shortPath(o.global, home)}`}</Text>}
+                  {o.isFromWorktree && <Text dimColor>Diese Sitzung läuft in einem Worktree. Die Regel kommt ins Projekt selbst, hier gilt sie womöglich erst nach einem Merge.</Text>}
                 </Box>
               )}
               {o.isEditing ? (
                 <Button key="abbrechen" onPress={() => update($, offers, all => all.map(x => (x.id === o.id ? { ...x, isEditing: false, note: '' } : x)))}>{LABELS.cancel}</Button>
-              ) : (
-                <Box flexDirection="row" flexWrap="wrap" gap={1}>
-                  {button('project', !clashOf('global') || clashOf('project'))}
-                  {hasBoth && button('global', clashOf('global') && !clashOf('project'))}
-                  <Button key="aendern" onPress={() => update($, offers, all => all.map(x => (x.id === o.id ? { ...x, isEditing: true, note: '' } : x)))}>{LABELS.edit}</Button>
-                  <Button key="nicht" onPress={() => decline($, o)}>{LABELS.drop}</Button>
-                </Box>
-              )}
+              ) : buttons}
             </Box>
           </Box>
         )}

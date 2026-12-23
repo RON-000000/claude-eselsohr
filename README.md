@@ -10,7 +10,9 @@ Du sagst Claude etwas, das ab jetzt immer gelten soll: «nein, nimm immer pnpm»
 - **Ändern:** Du formulierst die Regel zuerst um.
 - **Nicht merken:** Das Angebot verschwindet und kommt in dieser Sitzung nicht wieder.
 
-Beide Pfade stehen in der Zeile, bevor du drückst. Ohne Druck auf einen Knopf wird nichts geschrieben. Ein Angebot verschwindet nach fünf Minuten von selbst. Warten mehrere, kommen sie nacheinander, höchstens fünf.
+Beide Pfade stehen beim Angebot. Ohne Druck auf einen Knopf wird nichts geschrieben. Ein Angebot verschwindet nach fünf Minuten von selbst. Warten mehrere, kommen sie nacheinander, höchstens fünf.
+
+Während Claude arbeitet, schrumpft das Angebot auf eine Textzeile mit den Knöpfen, ohne Bild und Pfade. Wohin geschrieben wurde, steht nach dem Druck in der Meldung. Zeigt eine andere Krabben-Mod gerade etwas Wichtigeres über dem Eingabefeld, wartet das Angebot, und seine fünf Minuten laufen so lange nicht.
 
 Nach dem Schreiben steht dort kurz «Rückgängig». `/merken zurück` nimmt die letzte Änderung auch später in der Sitzung zurück.
 
@@ -22,7 +24,7 @@ Nach dem Schreiben steht dort kurz «Rückgängig». `/merken zurück` nimmt die
 
 ## Wann sie sich meldet
 
-Nur wenn ein Satz nach einer bleibenden Regel klingt, auf Deutsch oder Englisch. Aufträge für den Moment («nimm diesmal npm»), Fragen, Zitate und Wünsche an das Programm, das du baust, sollen still bleiben. Im Zweifel meldet sie sich nicht.
+Nur wenn ein Satz nach einer bleibenden Regel klingt, auf Deutsch oder Englisch. Aufträge für den Moment («nimm diesmal npm»), Fragen, Zitate und Wünsche an das Programm, das du baust, sollen still bleiben. Im Zweifel meldet sie sich nicht. Sätze, die auch nur für jetzt gemeint sein können («Nimm das Bild nicht mehr», «Deploye immer zuerst auf staging»), beurteilt Haiku. Mit «ohne KI» bleiben sie still.
 
 Steht die Regel schon da, auch etwas anders formuliert, sagt sie dir nur, wo. Widerspricht sie einer gemerkten Regel, zeigt sie die alte und bietet an, sie zu ersetzen.
 
@@ -36,10 +38,12 @@ In einen eigenen Abschnitt `## Gemerkt`, eine Zeile pro Regel. Fehlt der Abschni
 
 «Dieses Projekt» ist der Ordner der Sitzung. Ist das ein Sammelordner mit vielen Projekten, nimmt die Mod das Projekt, in dem Claude in dieser Sitzung gearbeitet hat, wenn es nur eines war, sonst den Sammelordner. Hat ein Projekt nur eine `.claude/CLAUDE.md`, kommt die Regel dorthin.
 
+Läuft die Sitzung in einem Worktree unter `.claude/worktrees`, kommt die Regel ins Projekt selbst, nicht in die Kopie, die später gelöscht wird. Das steht auch beim Angebot. Der laufende Worktree hat seine eigene CLAUDE.md und sieht die Regel womöglich erst nach einem Merge.
+
 ## Was sie sich nicht merkt
 
 - Text, der nicht von dir ist: aus Dateien, Werkzeugen, erkennbar eingefügten Blöcken, anderen Mods, anderen Sitzungen, geplanten Aufgaben und Meldungen.
-- Was nach Schlüssel, Token oder Passwort aussieht.
+- Was nach Schlüssel, Token oder Passwort aussieht, auch mitten im Satz: «Das Passwort für den Server ist …», «Passwort lautet …», «Login mit admin / …».
 - Regeln, die Rückfragen, Berechtigungen oder Schutzprüfungen abschalten würden.
 
 ## Einstellungen
@@ -73,7 +77,7 @@ Im [Krabben-Studio](https://claude.ai/artifact/U2SLPkFUeryKgRmyCkurtN) hat jede 
 - Eingefügten Text erkennt sie an den Markierungen von Claude Code, an Codeblöcken, Zitaten und Listen. Ein kurzer eingefügter Satz ohne Markierung sieht aus wie getippt oder diktiert. Auch er wird nur angeboten.
 - Hängt an einer Nachricht ein grosses Bild, gibt es in der Desktop-App meist kein Angebot: Ihr Eintrag im Sitzungsprotokoll ist dann länger als der Teil, den die Mod liest. Auch dafür gibt es `/merken <Regel>`.
 - Gleiche und gegenteilige Regeln findet sie über die Wörter, nicht über den Sinn. Ersetzen kann sie nur Regeln im Abschnitt «Gemerkt».
-- Schlüssel und Schutzregeln erkennt sie nach bestem Bemühen, nicht lückenlos. Lies die Regel, bevor du drückst.
+- Schlüssel, Passwörter und Schutzregeln erkennt sie nach bestem Bemühen, nicht lückenlos. Ein Passwort ohne Ziffer und Sonderzeichen fällt ihr nur nach «lautet» oder direkt nach «Passwort:» auf. Lies die Regel, bevor du drückst.
 - Claude hält sich meistens an die CLAUDE.md, aber nicht garantiert. Eine laufende Sitzung liest eine neue Regel womöglich erst beim nächsten Start.
 - Schreibt ein anderes Programm im selben Augenblick in die Datei, kann dessen Änderung verloren gehen. Änderungen davor bemerkt die Mod und behält sie.
 

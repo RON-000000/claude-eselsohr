@@ -79,12 +79,21 @@ const LOOSE_DE = /^(zeige?|mache?|erstelle?|gib|halte|lasse?|ändere?|starte?|f�
 const INF_DE = 'nehmen|nutzen|benutzen|benützen|verwenden|schreiben|antworten|fragen|nachfragen|committen|commiten|pushen|testen|prüfen|überprüfen|lesen|sagen|sprechen|reden|erklären|formatieren|installieren|beantworten|kommentieren|löschen|arbeiten|duzen|siezen|planen|abwarten|warten|übersetzen|melden|beachten|mergen|bestätigen|ausführen|laufen lassen|anfassen|benennen'
 const DO_EN = 'use|run|write|commit|push|ask|answer|reply|respond|test|check|speak|talk|format|explain|install|read|prefer|comment|follow|avoid|work|merge|tell|include|name|keep|touch|edit|delete|add|make|create|put|start|show|give'
 const LOOSE_EN = /^(add|make|create|put|start|show|give|include|keep|delete|edit)$/i
+// Said for one-off orders as often as for rules, so they never make a clear rule by themselves.
+const MORE_DE = 'deploye?|baue?|speichere?|öffne|lade|stelle?|lege?|setze?|füge|veröffentliche|exportiere'
+const MORE_EN = 'deploy|build|save|open|upload|publish|set'
 
 const NEVER_LASTING = 'noch|wieder|mehr(?= )|öfter|besser|schlechter|schlimmer|langsamer|schneller|grösser|kleiner|das gleiche|dasselbe|das selbe|derselbe|dieselbe|der gleiche|die gleiche'
 const ALWAYS = `(?:immer(?!\\s+(?:${NEVER_LASTING})\\b)(?<!wie immer)|jedes ?mal|stets|prinzipiell)`
 const NEVER = '(?:nie(?:mals)?(?: mehr| wieder)?|kein(?:e|en|em|er)?\\b[^,.;]{0,40}\\bmehr|nicht mehr|nur noch)'
 const LASTING_DE = '(?:ab (?:jetzt|sofort|heute|nun)|von (?:jetzt|nun|heute) an|künftig|zukünftig|in zukunft|in der zukunft|(?:beim )?nächste[ns] mal|das nächste mal|grundsätzlich|generell|für die zukunft)'
 const LASTING_EN = '(?:from now on|from here on|going forward|in (?:the )?future|next time|as a rule|in general)'
+
+/** A question put to Claude: "prüfe, warum nie …" tells of the thing, not of how to work. `if` and `wie` only after a verb of looking. */
+const ASKED = /(?<![\wäöü])(?:ob|warum|wieso|weshalb|why|whether)(?![\wäöüß])[^,;]*$/i
+const ASKED_HOW = /^(?:über)?(?:prüfe?|teste?|zeige?|erkläre?|sage?|lies|lese|frage?|check|test|tell|show|explain|read|ask)(?![\wäöüß])[^,;]*\s(?:wie|how|if)\s[^,;]*$/i
+/** A second clause about something else: "read the log, it always fails". */
+const ABOUT_IT = /,\s*(?:it|he|she|they|es|er|da)\s[^,;]*$/i
 
 /** Said for the task at hand, so no rule. */
 const ONCE = /\b(diesmal|dieses mal|dies mal|für dieses eine mal|nur (hier|jetzt|heute|kurz|dieses|diese|diesen)|ausnahmsweise|vorerst|fürs erste|vorläufig|für den moment|im moment|gerade eben|for now|this time|just (this )?once|right now|for this (one|task|file|time)|today only|für (diese|diesen|dieses) (datei|task|aufgabe|fall|button|seite|commit|test|bild|text))\b/i
@@ -123,11 +132,20 @@ function weigh(raw: string): 'sure' | 'maybe' | undefined {
 
   const main = mainClause(s)
   const first = /^[\wäöü'-]+/i.exec(main)?.[0] ?? ''
-  const ordersDe = new RegExp(`^(?:${DO_DE})$`, 'i').test(first)
-  const ordersEn = new RegExp(`^(?:${DO_EN})$`, 'i').test(first)
-  const isLoose = LOOSE_DE.test(first) || LOOSE_EN.test(first)
+  const ordersDe = new RegExp(`^(?:${DO_DE}|${MORE_DE})$`, 'i').test(first)
+  const ordersEn = new RegExp(`^(?:${DO_EN}|${MORE_EN})$`, 'i').test(first)
+  const isMore = new RegExp(`^(?:${MORE_DE}|${MORE_EN})$`, 'i').test(first)
+  const isLoose = isMore || LOOSE_DE.test(first) || LOOSE_EN.test(first)
   const you = /\b(?:du sollst|sollst du|du musst|musst du|du darfst|darfst du|du kannst|kannst du|könntest du|würdest du)\b/i.test(main)
   const wish = /\b(?:ich|wir) (?:will|wollen|möchte|möchten|mag|mögen|brauche|hätte gern(?:e)?)\b|\b(?:will|möchte) ich\b|\bmir ist (?:es )?wichtig\b/i.test(main)
+
+  const before = main.slice(0, new RegExp(`(?<![\\wäöü])(?:${ALWAYS}|${NEVER}|nie(?:mals)?|${LASTING_DE}|${LASTING_EN}|always|never|every time)(?![\\wäöüß])`, 'i').exec(main)?.index ?? 0)
+  const isInQuestion = ASKED.test(before) || ASKED_HOW.test(before)
+  // Behind an "und" the sentence may have gone back to the order.
+  const isPastQuestion = isInQuestion && /\s(?:und|and|aber|but)\s/i.test(before)
+  if (isInQuestion && !isPastQuestion) return undefined
+  // "Nimm das nicht mehr" can be meant for this once.
+  const isWeak = isPastQuestion || ABOUT_IT.test(before) || !has(main, `${ALWAYS}|nie(?:mals)?|always|never|every time`)
 
   // "Ab jetzt …", "from now on …"
   const lasting = new RegExp(`(?<![\\wäöü])(?:${LASTING_DE}|${LASTING_EN})(?![\\wäöü])`, 'i').exec(main)
@@ -136,7 +154,9 @@ function weigh(raw: string): 'sure' | 'maybe' | undefined {
     const orders = has(rest, `${DO_DE}|${INF_DE}`) || /\b(?:please|always|never|don'?t|do not|only|i want you to|you should)\b/i.test(rest) || new RegExp(`^(?:,\\s*)?(?:${DO_EN})\\b`, 'i').test(rest)
     // "In Zukunft wollen wir …" tells of plans.
     if (/\b(?:wollen|möchten|werden|planen) wir\b|\bwir (?:wollen|möchten|werden|planen)\b|\bwe (?:will|want|plan)\b/i.test(rest) && !you) return undefined
+    if (/^(?:grundsätzlich|generell)$/i.test(lasting[0]) && ASKED_HOW.test(`${main} `)) return 'maybe'
     if (orders || you) return 'sure'
+    if (new RegExp(`^(?:${MORE_DE}|${MORE_EN})(?!\\s+(?:ich|wir)\\b)(?![\\wäöüß])`, 'i').test(rest)) return 'maybe'
     return wish || has(rest, `kein(?:e|en|em|er)?|nur noch|${ALWAYS}|nie(?:mals)?`) ? 'maybe' : undefined
   }
 
@@ -145,17 +165,19 @@ function weigh(raw: string): 'sure' | 'maybe' | undefined {
   if (always) {
     // "Mach das nicht mehr" names nothing to keep.
     if (/^\w+ (?:das|es|so was|sowas) (?:bitte )?(?:nicht mehr|nie wieder|nie mehr|nie)[.! ]*$/i.test(s)) return undefined
-    if (ordersDe) return isLoose ? 'maybe' : 'sure'
-    if (you) return 'sure'
+    if (ordersDe) return isLoose || isWeak ? 'maybe' : 'sure'
+    if (you) return isWeak ? 'maybe' : 'sure'
     // "Immer erst fragen", "nie ohne Test committen"
     if (new RegExp(`^(?:${ALWAYS}|nie(?:mals)?(?: mehr| wieder)?|nur noch|kein(?:e|en)?)(?![\\wäöü])`, 'i').test(main)) {
-      if (has(main, INF_DE)) return 'sure'
+      if (has(main, INF_DE)) return isWeak ? 'maybe' : 'sure'
       return /\bbitte\b/i.test(all) && main.split(' ').length <= 9 || /^kein(?:e|en)?\b.*\bmehr\b/i.test(main) && main.split(' ').length <= 6 ? 'maybe' : undefined
     }
     if (wish) return 'maybe'
     if (/^wenn du\b/i.test(s) && has(s, DO_DE)) return 'sure'
     if (/^(?:die |alle |deine |meine )?(?:commits?|commit-?nachrichten|antworten|kommentare|tests?|branches|variablen?|texte|pull requests?|prs?)\b.*\b(?:sollen|sollten|müssen|soll|muss|immer|nie)\b/i.test(main)) return 'maybe'
   }
+  // "Mach keine Commits ohne mein Ok"
+  if (ordersDe && has(main, 'kein(?:e|en|em|er)?\\b[^,;]*\\bohne')) return 'maybe'
   if (/^(?:immer wenn|jedes ?mal,? wenn) du\b/i.test(s) && has(s, DO_DE)) return 'sure'
   // "In diesem Projekt nehmen wir pnpm", "wir schreiben hier Deutsch"
   if (/\b(?:in diesem (?:projekt|repo)|hier)\b/i.test(main) && /\b(?:nehmen|nutzen|benutzen|verwenden|schreiben) wir\b|\bwir (?:nehmen|nutzen|benutzen|verwenden|schreiben)\b/i.test(main)) return 'maybe'
@@ -166,10 +188,11 @@ function weigh(raw: string): 'sure' | 'maybe' | undefined {
   const adverb = /^(?:you should |you must |i want you to |remember to )?(always|never|don'?t ever|do not ever)\s+([a-z]+)/i.exec(main)
   if (adverb && !/^never\s?mind/i.test(s)) {
     const verb = adverb[2] as string
+    if (new RegExp(`^(?:${MORE_EN})$`, 'i').test(verb)) return 'maybe'
     if (new RegExp(`^(?:${DO_EN})$`, 'i').test(verb)) return LOOSE_EN.test(verb) ? 'maybe' : 'sure'
     return undefined
   }
-  if (ordersEn && /\b(?:always|never|every time|not .+ anymore)\b/i.test(main)) return isLoose ? 'maybe' : 'sure'
+  if (ordersEn && /\b(?:always|never|every time|not .+ anymore)\b/i.test(main)) return isLoose || isWeak ? 'maybe' : 'sure'
   if (/^(?:don'?t|do not) (?:ever )?[a-z]+\b.*\b(?:anymore|ever again|again)\b/i.test(main)) return 'maybe'
   if (/^stop (?:adding|using|writing|putting|running|committing|pushing|creating|saying|making)\b/i.test(main)) return 'maybe'
   if (/^(?:whenever|every time) you\b/i.test(s) && has(s, DO_EN)) return 'sure'

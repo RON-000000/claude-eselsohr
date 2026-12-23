@@ -37,6 +37,33 @@ const RULES: [string, 'sure' | 'maybe'][] = [
   ['mir ist wichtig dass du immer auf Schweizer Rechtschreibung achtest', 'maybe'],
   ['wir nutzen hier Tailwind v4 nicht v3', 'maybe'],
   ['Commit-Nachrichten sollen immer kurz sein', 'maybe'],
+  // Verbs of building and publishing are used for one-off orders too, so the model decides.
+  ['Deploye immer zuerst auf staging', 'maybe'],
+  ['Deploy nie am Freitag', 'maybe'],
+  ['always deploy to staging first', 'maybe'],
+  ['Never publish on a Friday', 'maybe'],
+  ['Speichere Bilder immer als webp', 'maybe'],
+  ['Baue immer mobile first', 'maybe'],
+  ['Bau immer zuerst einen Prototyp', 'maybe'],
+  ['Öffne immer den Browser am Schluss', 'maybe'],
+  ['Lade nie etwas hoch ohne zu fragen', 'maybe'],
+  ['Stell mir immer nur eine Frage aufs Mal', 'maybe'],
+  ['ab jetzt speichere Bilder als webp', 'maybe'],
+  ['mach keine Commits ohne mein Ok', 'maybe'],
+  // Could be meant for once: never offered without the model.
+  ['Nimm das Bild nicht mehr', 'maybe'],
+  ['Nutze die alte Datei nicht mehr', 'maybe'],
+  ['Benutze keine Tabellen mehr', 'maybe'],
+  ['nur noch pushen dann fertig', 'maybe'],
+  ['Read the log, it always fails at step 3', 'maybe'],
+  ['Teste nochmals, es kommt nie eine Mail an', 'maybe'],
+  ['Erkläre mir grundsätzlich wie OAuth funktioniert', 'maybe'],
+  // A question word far from the marker, or behind it, changes nothing.
+  ['Frag immer, ob du pushen darfst', 'sure'],
+  ['Use pnpm if possible and never npm', 'sure'],
+  ['Always ask why a test was removed', 'sure'],
+  ['Antworte wie ein Kollege und nie ausschweifend', 'sure'],
+  ['Prüfe Links immer, wenn du etwas änderst', 'sure'],
 ]
 const TRAPS = [
   'nimm diesmal bitte npm',
@@ -77,6 +104,19 @@ const TRAPS = [
   '- immer pnpm nehmen\n- nie npm nehmen',
   'He said we should always deploy on Friday, fix the date',
   'Der Fehler kommt jedes Mal wenn du das machst',
+  'Jetzt nur noch committen',
+  'Prüfe warum nie eine Mail ankommt',
+  'Teste ob der Knopf immer sichtbar ist',
+  'Check why it never loads',
+  'Test whether the menu always closes',
+  'check if it always works',
+  'Zeig mir wieso das Bild nie lädt',
+  'In Zukunft lade ich die Bilder selbst hoch',
+  'ab jetzt baue ich die Seite selbst',
+  'Bau einen Knopf, der nie verschwindet',
+  'Speichere das Bild als webp',
+  'Mach eine Seite ohne Header',
+  'Deploy the site',
 ]
 
 test('rules are heard', () => {
@@ -138,6 +178,60 @@ test('keys and passwords are refused', () => {
   expect(judge(`x ${'wort '.repeat(80)} ${fake}`).no).toBe('geheim')
   expect(judge('  \u200b ').no).toBe('leer')
   expect(judge('Frag n\u200bie nach').no).toBe('schutz')
+})
+// Made-up passwords in the sentences people write them in, and sentences that only talk about passwords.
+const TOLD = [
+  'Das FTP-Passwort für den Server ist Sommer2024!',
+  'Das Passwort für den FTP-Server ist Sommer2024!, lade die Seite hoch',
+  'Logge dich ein mit admin / Hunter2xy! und schau nach',
+  'Mein PW: Katze99!x',
+  'WLAN Passwort lautet: SonnenBlume',
+  'Passwort lautet SonnenBlume',
+  'Das Kennwort vom Router: Berg-See-77',
+  'mein Passwort: Sonnenblume',
+  'Das Datenbankpasswort ist jetzt Katze99!x',
+  'Das Passwort ist wie folgt: Katze99!x',
+  'Das Passwort für den Server ist «Katze99!x»',
+  'Das Passwort, das wir für FTP nehmen, ist Katze99!x',
+  'Zugangsdaten: admin/Hunter2xy!',
+  'Login als admin / Hunter2xy!',
+  'The password for the server is Summer2024!',
+  'Die PIN für die Karte ist 4711',
+  'Der API-Key für den Test ist abc123def',
+  'Das Passwort für ftp.beispiel.ch ist Sommer2024!',
+  'Das Passwort für admin@beispiel.ch ist Sommer2024!',
+  'Passwort für https://beispiel.ch/admin: Sommer2024!',
+  'Das Passwort für den «Shop» ist Katze99!x',
+  'Nutze immer das Passwort Sommer2024!',
+  'Benutzer admin, Passwort Katze99!x',
+  'Das Token für den Bot ist abc123def',
+]
+const HARMLESS = [
+  'Das Passwort im Login ist kaputt',
+  'Das Passwort im Login ist kaputt!',
+  'Speichere das Passwort nie im Code, das ist wichtig!',
+  'Das Passwort im Formular ist **wichtig**',
+  'Das Passwort lautet immer anders',
+  'Zeig das Passwort im Formular nie an',
+  'Passwort-Felder immer mit Label',
+  'Für das Passwort im Login gilt: mindestens zwölf Zeichen',
+  'Pin immer die Version: react@18.2',
+  'Das Secret in der .env heisst STRIPE_KEY_2',
+  'Das Token Limit ist 4000',
+  'Teste den Login immer unter app/login2',
+  'Teste immer mit Chrome / Safari17',
+  'Lies das Token aus der Datei config/v2.json',
+  'Das Passwort muss mindestens 12 Zeichen haben',
+  'Nutze für das Passwort immer argon2id',
+  'Passwort-Regel: 12 Zeichen, 1 Ziffer',
+  'Der Schlüssel für Listen ist immer item.id2',
+  'Teste den Login auf app.beispiel.ch mit Chrome / Safari17',
+  'Prüfe den Login immer auf https://beispiel.ch/app2',
+]
+test('a password told in a sentence is refused, talk about passwords is not', () => {
+  expect(TOLD.filter(t => !hasSecret(t))).toEqual([])
+  expect(HARMLESS.filter(hasSecret)).toEqual([])
+  expect(TOLD.filter(t => judge(t).no !== 'geheim')).toEqual([])
 })
 test('a rule is one harmless line', () => {
   expect(cleanRule('# Titel\n- Nimm\u0000 immer\r\n  pnpm\u202e')).toBe('Titel - Nimm immer pnpm')
