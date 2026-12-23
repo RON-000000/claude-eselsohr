@@ -1,0 +1,8 @@
+{
+  "name": "claude-eselsohr",
+  "description": "Eselsohr: merkt sich Regeln, die du Claude sagst",
+  "owner": { "name": "RON-000000" },
+  "plugins": [
+    { "name": "eselsohr", "source": "./", "description": "Eine Krabbe bietet an, deine Regeln in der CLAUDE.md zu merken" }
+  ]
+}

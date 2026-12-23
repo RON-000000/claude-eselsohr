@@ -1,0 +1,14 @@
+{
+  "name": "eselsohr",
+  "version": "0.1.0",
+  "description": "Eine Krabbe mit Notizzettel merkt, wenn du Claude eine bleibende Regel sagst, und schreibt sie auf Knopfdruck in die CLAUDE.md, damit du sie nicht wiederholen musst",
+  "author": { "name": "RON-000000" },
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "vorschlagen": { "type": "string", "title": "Vorschlagen", "description": "an: Klingt eine Nachricht nach einer bleibenden Regel, bietet die Krabbe an, sie zu merken. aus: nur noch mit /merken", "default": "an", "options": ["an", "aus"] },
+    "formulieren": { "type": "string", "title": "Formulieren", "description": "Haiku: Nur wenn eine Nachricht nach einer Regel klingt, geht der betreffende Satz mit seinen Nachbarsätzen in einer kleinen Anfrage an Claude Haiku, das ihn kurz und klar fasst. Das zählt zu deinem Verbrauch. ohne KI: keine Anfrage, dein Satz wird so angeboten, wie du ihn geschrieben hast, und nur bei eindeutigen Regeln", "default": "Haiku", "options": ["Haiku", "ohne KI"] },
+    "bewegung": { "type": "string", "title": "Bewegung", "description": "aus: die Krabbe steht still", "default": "an", "options": ["an", "aus"] },
+    "lieblingskrabbe": { "type": "string", "title": "Lieblingskrabbe", "description": "Nur für diese Mod: Code aus dem Krabben-Studio. Leer: die Lieblingskrabbe aller Mods, sonst eine mit Brille.", "default": "" }
+  }
+}
